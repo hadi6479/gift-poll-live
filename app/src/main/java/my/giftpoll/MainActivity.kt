@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
     }
 
-    fun setImmersive(on: Boolean) {
+    fun setLiveImmersive(on: Boolean) {
         immersive = on
         val c = WindowInsetsControllerCompat(window, web)
         if (on) {

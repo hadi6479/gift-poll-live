@@ -48,7 +48,7 @@ class WebBridge(private val ctx: Context, web: () -> WebView?, private val isOve
 
     /** Mod Live: sorok bar status & navigasi supaya penonton nampak poll sahaja. */
     @JavascriptInterface fun setImmersive(on: Boolean) {
-        Hub.main.post { Hub.activity?.get()?.setImmersive(on) }
+        Hub.main.post { Hub.activity?.get()?.setLiveImmersive(on) }
     }
 
     @JavascriptInterface fun stopOverlay() {

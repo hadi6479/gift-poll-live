@@ -16,6 +16,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import java.lang.ref.WeakReference
 
@@ -23,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var bridge: WebBridge
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var immersive = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +40,15 @@ class MainActivity : Activity() {
         web.setBackgroundColor(Color.parseColor("#0b0b12"))
         setContentView(web)
         Hub.mainWeb = WeakReference(web)
+        Hub.activity = WeakReference(this)
+
+        // Elak kandungan bertindih dengan bar status / navigasi (Android 15 paksa edge-to-edge)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            if (immersive) v.setPadding(0, 0, 0, 0) else v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -68,6 +82,18 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+    }
+
+    fun setImmersive(on: Boolean) {
+        immersive = on
+        val c = WindowInsetsControllerCompat(window, web)
+        if (on) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars())
+        }
+        ViewCompat.requestApplyInsets(web)
     }
 
     @Deprecated("Deprecated in Java")

@@ -46,6 +46,11 @@ class WebBridge(private val ctx: Context, web: () -> WebView?, private val isOve
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i) else ctx.startService(i)
     }
 
+    /** Mod Live: sorok bar status & navigasi supaya penonton nampak poll sahaja. */
+    @JavascriptInterface fun setImmersive(on: Boolean) {
+        Hub.main.post { Hub.activity?.get()?.setImmersive(on) }
+    }
+
     @JavascriptInterface fun stopOverlay() {
         ctx.stopService(Intent(ctx, OverlayService::class.java))
     }

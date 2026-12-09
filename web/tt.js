@@ -128,7 +128,25 @@ export function createClient(transport, handlers = {}) {
       });
     });
     status('connected', '@' + uniqueId);
+    fetchGifts().catch(() => {}); // senarai gift + gambar (tidak wajib)
     return roomId;
+  }
+
+  // Senarai gift bilik live (nama, gambar, nilai diamond). Jika gagal, gambar tetap dipelajari dari gift yang masuk.
+  async function fetchGifts() {
+    const q = new URLSearchParams({ aid: '1988', app_name: 'tiktok_web', device_platform: 'web_pc', room_id: roomId, browser_language: 'en-US', app_language: 'en', webcast_language: 'en' });
+    const r = await transport.http(`https://webcast.tiktok.com/webcast/gift/list/?${q}`, { ...HTTP_HEADERS, Cookie: cookieStr() });
+    if (r.status !== 200) return;
+    const j = JSON.parse(dec.decode(r.body) || '{}');
+    const raw = j?.data?.gifts || [];
+    const seen = new Set(); const list = [];
+    for (const g of raw) {
+      const name = g.name; const icon = g.image?.url_list?.[0] || g.icon?.url_list?.[0];
+      if (!name || !icon || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      list.push({ name, icon, diamonds: Number(g.diamond_count || 0) });
+    }
+    if (list.length) handlers.onGiftList?.(list);
   }
 
   function send(bytes) { if (ws && alive) ws.send(bytes); }
@@ -162,6 +180,7 @@ export function createClient(transport, handlers = {}) {
           handlers.onGift?.({
             user: normalizeUser(d.user), giftId: d.giftId, giftName: pick(g.name, `Gift ${d.giftId}`),
             diamonds: Number(pick(g.diamondCount, 1)), count: Math.max(1, Number(d.repeatCount || 1)),
+            icon: pick(g.image?.urlList?.[0], g.icon?.urlList?.[0], ''),
           });
         } else if (m.method === 'WebcastChatMessage') {
           const d = WebcastChatMessage.decode(m.payload);

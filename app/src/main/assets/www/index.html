@@ -233,6 +233,25 @@ body.overlay.clear .stage{background:transparent}
 .stage.compact .win .big{width:80px;height:80px;font-size:44px}
 .stage.compact .win h2{font-size:26px}
 .stage.compact .podium{display:none}
+
+.gi{width:1.35em;height:1.35em;object-fit:contain;vertical-align:-.3em;margin-right:3px}
+.bar .lbl .gift .gi{width:18px;height:18px}
+.giftbtn{display:flex;gap:6px;align-items:center;cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;min-width:0}
+.giftbtn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.giftbtn .gi{width:20px;height:20px}
+.ggrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-height:52vh;overflow:auto;margin:10px 0}
+.ggrid button{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;cursor:pointer}
+.ggrid button img{width:40px;height:40px;object-fit:contain}
+.ggrid button .ph{width:40px;height:40px;display:grid;place-items:center;font-size:26px}
+.ggrid button small{color:var(--mute)}
+.ggrid button.on{border-color:var(--cyan);background:#25f4ee18}
+/* ---------- Mod Live (panel kawalan disembunyi) ---------- */
+body.livemode header, body.livemode .tabs, body.livemode aside, body.livemode .stagebar{display:none !important}
+body.livemode .app{grid-template-rows:1fr !important;height:100vh}
+body.livemode .main{grid-template-columns:1fr !important}
+body.livemode .stagewrap{display:flex !important;padding:0 !important}
+body.livemode .stage{border-radius:0;border:none}
+.btn.live{background:#2a0d14;border-color:var(--pink);color:#ff6b86}
 </style>
 </head>
 <body>
@@ -244,7 +263,8 @@ body.overlay.clear .stage{background:transparent}
       <input id="ttUser" placeholder="@username_tiktok" />
       <button class="btn primary" id="btnConnect">Sambung Live</button>
       <button class="btn ghost" id="btnDemo" title="Gift palsu untuk uji UI">▶ Demo</button>
-      <button class="btn ghost" id="btnOverlay" title="Buka paparan untuk TikTok LIVE Studio / OBS">⧉ Overlay</button>
+      <button class="btn ghost" id="btnOverlay" title="Poll terapung di atas app lain">⧉ Overlay</button>
+      <button class="btn live" id="btnLiveMode" title="Sembunyi panel kawalan, tunjuk poll sahaja">🔴 Mod Live</button>
     </div>
   </header>
 
@@ -336,6 +356,13 @@ body.overlay.clear .stage{background:transparent}
 </div>
 <div class="toast" id="toast"></div>
 <input type="file" id="filePick" accept="image/*" hidden />
+<div class="sheet" id="giftSheet"><div class="box">
+  <h4>Pilih gift untuk <span id="gsFor"></span></h4>
+  <div class="hint" id="gsHint"></div>
+  <div class="ggrid" id="gsGrid"></div>
+  <div class="row"><input class="in" id="gsIn" placeholder="Atau taip nama gift (English)" /><button class="btn cyan" id="gsOk">Guna</button></div>
+  <button class="btn ghost" id="gsClose" style="width:100%;justify-content:center;margin-top:8px">Batal</button>
+</div></div>
 <div class="sheet" id="iconSheet"><div class="box">
   <h4>Tukar ikon pilihan</h4>
   <div class="row"><input class="in" id="emoIn" placeholder="Taip emoji / huruf" style="font-size:20px" /><button class="btn cyan" id="emoOk">Guna</button></div>
@@ -378,6 +405,26 @@ S.timer.running = false;
 const picks = {};      // userId -> optionId (pilih ikut chat)
 const freeVoted = {};  // userId -> true
 
+// Ikon gift TikTok sebenar (nama huruf kecil -> URL), dikongsi dengan overlay
+if (!S.giftIcons) S.giftIcons = {};
+let giftCatalog = [];
+try { giftCatalog = JSON.parse(localStorage.getItem('giftCatalog') || '[]'); } catch (e) {}
+const giftIcon = (name) => (name && S.giftIcons ? S.giftIcons[String(name).toLowerCase()] : '') || '';
+const giftHTML = (name) => { const u = giftIcon(name); return u ? `<img class="gi" src="${esc(u)}" referrerpolicy="no-referrer">` : '🎁 '; };
+function learnGift(name, icon, diamonds) {
+  if (!name || !icon) return false;
+  const k = String(name).toLowerCase(); let changed = false;
+  if (S.giftIcons[k] !== icon) { S.giftIcons[k] = icon; changed = true; }
+  if (!giftCatalog.find((g) => g.name.toLowerCase() === k)) { giftCatalog.push({ name, icon, diamonds: diamonds || 0 }); saveCatalog(); }
+  return changed;
+}
+function saveCatalog() { giftCatalog.sort((a, b) => a.diamonds - b.diamonds); try { localStorage.setItem('giftCatalog', JSON.stringify(giftCatalog)); } catch (e) {} }
+function onGiftList(list) {
+  let changed = false;
+  for (const g of list) changed = learnGift(g.name, g.icon, g.diamonds) || changed;
+  if (changed) { barSig = ''; sync(); renderAll(); }
+  toast(`${list.length} gift TikTok dimuatkan 🎁`);
+}
 function save() { try { localStorage.setItem('giftpoll', JSON.stringify(S)); } catch {} }
 
 /* ===================== Sync (server / tab lain) ===================== */
@@ -421,19 +468,20 @@ function addVote(optId, n, user, meta) {
   u.pts += n; u.diamonds += meta.diamonds || 0;
   u.by[optId] = (u.by[optId] || 0) + n;
   S.diamonds += meta.diamonds || 0;
-  S.feed.unshift({ id: uid(), user: user.name, avatar: user.avatar, opt: optId, n, label: meta.label });
+  S.feed.unshift({ id: uid(), user: user.name, avatar: user.avatar, opt: optId, n, label: meta.label, gift: meta.gift || '' });
   S.feed = S.feed.slice(0, 12);
   pendingBumps.push({ optId, n });
   sync();
 }
 
 function onGift(g) {
+  if (g.icon && learnGift(g.giftName, g.icon, g.diamonds)) { barSig = ''; renderStage(); }
   const name = (g.giftName || '').toLowerCase();
   let opt = S.options.find((o) => o.gift && o.gift.toLowerCase() === name);
   if (!opt && S.rules.chatPick && picks[g.user.id]) opt = optById(picks[g.user.id]);
   if (!opt) return;
   const n = S.rules.weight === 'diamond' ? (g.diamonds || 1) * (g.count || 1) : (g.count || 1);
-  addVote(opt.id, n, g.user, { diamonds: (g.diamonds || 0) * (g.count || 1), label: `${g.count > 1 ? g.count + '× ' : ''}${g.giftName}` });
+  addVote(opt.id, n, g.user, { diamonds: (g.diamonds || 0) * (g.count || 1), label: `${g.count > 1 ? g.count + '× ' : ''}${g.giftName}`, gift: g.giftName });
 }
 function onChat(c) {
   const txt = (c.comment || '').trim().toLowerCase();
@@ -456,7 +504,7 @@ function onStatus(s) {
   document.getElementById('btnConnect').textContent = connected ? 'Putus' : 'Sambung Live';
   try { AND?.setLiveStatus(pill.textContent); } catch (e) {}
 }
-if (AND && !IS_OVERLAY && window.TT) tt = TT.createClient(androidTransport, { onStatus, onGift, onChat });
+if (AND && !IS_OVERLAY && window.TT) tt = TT.createClient(androidTransport, { onStatus, onGift, onChat, onGiftList });
 document.getElementById('btnConnect').onclick = async () => {
   if (!tt) return toast('Sambungan live hanya dalam app Android');
   if (connected) { tt.disconnect(); return; }
@@ -594,11 +642,12 @@ function renderEditor() {
       <div class="ico" style="border-color:${o.color}" title="Klik: tukar ikon / upload gambar">${o.image ? `<img src="${o.image}">` : o.icon}</div>
       <div class="fields">
         <input class="in full" data-k="name" value="${esc(o.name)}" placeholder="Nama pilihan" />
-        <input class="in" data-k="gift" value="${esc(o.gift)}" placeholder="Gift" list="giftList" title="Nama gift TikTok" />
+        <div class="giftbtn" title="Pilih gift TikTok">${o.gift ? giftHTML(o.gift) : '🎁 '}<span>${esc(o.gift || 'Pilih gift')}</span></div>
         <input class="in mono" data-k="keyword" value="${esc(o.keyword)}" placeholder="Chat" title="Kata kunci chat" />
       </div>
       <div class="side"><input type="color" value="${o.color}" /><button class="x" title="Buang">✕</button></div>`;
     d.querySelectorAll('input[data-k]').forEach((inp) => (inp.oninput = () => { o[inp.dataset.k] = inp.value; sync(); renderStage(); }));
+    d.querySelector('.giftbtn').onclick = () => openGiftSheet(o);
     d.querySelector('input[type=color]').oninput = (e) => { o.color = e.target.value; d.querySelector('.ico').style.borderColor = o.color; sync(); renderStage(); };
     d.querySelector('.x').onclick = () => { if (S.options.length <= 2) return toast('Minimum 2 pilihan'); S.options.splice(i, 1); sync(); renderAll(); };
     d.querySelector('.ico').onclick = () => {
@@ -650,7 +699,7 @@ const avColor = (n) => `hsl(${[...String(n)].reduce((a, c) => a + c.charCodeAt(0
 let barSig = '';
 function renderStage() {
   document.getElementById('sTitle').textContent = S.title;
-  const sig = S.options.map((o) => [o.id, o.name, o.icon, o.image.length, o.color, o.gift, o.keyword].join('|')).join('#');
+  const sig = S.options.map((o) => [o.id, o.name, o.icon, o.image.length, o.color, o.gift, o.keyword, giftIcon(o.gift)].join('|')).join('#');
   const bars = document.getElementById('sBars');
   if (sig !== barSig) {
     barSig = sig;
@@ -658,12 +707,12 @@ function renderStage() {
       <div class="bar" data-id="${o.id}" style="--c:${o.color}">
         <span class="rank">#</span><div class="bico">${icoHTML(o)}</div>
         <div class="track"><div class="fill"></div>
-          <div class="lbl"><span class="nm">${esc(o.name)}${o.gift ? `<span class="gift">🎁 ${esc(o.gift)}</span>` : ''}${o.keyword ? `<span class="gift">💬 ${esc(o.keyword)}</span>` : ''}</span><span class="num mono"><span class="v">0</span><small class="p">0%</small></span></div>
+          <div class="lbl"><span class="nm">${esc(o.name)}${o.gift ? `<span class="gift">${giftHTML(o.gift)}${esc(o.gift)}</span>` : ''}${o.keyword ? `<span class="gift">💬 ${esc(o.keyword)}</span>` : ''}</span><span class="num mono"><span class="v">0</span><small class="p">0%</small></span></div>
         </div>
       </div>`).join('');
     document.getElementById('chLeg').innerHTML = S.options.map((o) => `<span style="color:${o.color};margin-left:10px">● ${esc(o.name)}</span>`).join('');
     document.getElementById('howto').innerHTML = '<b style="color:var(--text)">Cara undi</b><br>' +
-      S.options.map((o) => `<span class="k">${icoHTML(o).startsWith('<img') ? '' : esc(o.icon)} ${o.gift ? '🎁 ' + esc(o.gift) : ''}${o.keyword ? ' / 💬 ' + esc(o.keyword) : ''}</span>`).join('') +
+      S.options.map((o) => `<span class="k">${icoHTML(o).startsWith('<img') ? '' : esc(o.icon)} ${o.gift ? giftHTML(o.gift) + esc(o.gift) : ''}${o.keyword ? ' / 💬 ' + esc(o.keyword) : ''}</span>`).join('') +
       (S.rules.chatPick ? '<br>Taip nombor di chat untuk pilih, lepas tu hantar apa-apa gift.' : '');
   }
   updateNumbers();
@@ -724,7 +773,7 @@ function renderLb() {
 function renderFeed() {
   document.getElementById('sFeed').innerHTML = S.feed.slice(0, 8).map((f) => {
     const o = optById(f.opt); if (!o) return '';
-    return `<div class="fi"><span class="av" style="background:${avColor(f.user)}">${avHTML({ name: f.user, avatar: f.avatar })}</span><span>${esc(f.user)} <b>${esc(f.label || '')}</b> → <span style="color:${o.color}">${esc(o.name)}</span> +${f.n}</span></div>`;
+    return `<div class="fi"><span class="av" style="background:${avColor(f.user)}">${avHTML({ name: f.user, avatar: f.avatar })}</span><span>${esc(f.user)} <b>${f.gift && giftIcon(f.gift) ? giftHTML(f.gift) : ''}${esc(f.label || '')}</b> → <span style="color:${o.color}">${esc(o.name)}</span> +${f.n}</span></div>`;
   }).join('');
 }
 
@@ -797,6 +846,40 @@ function confetti() {
   })();
 }
 
+
+/* ===================== Gift sheet ===================== */
+const gSheet = document.getElementById('giftSheet'); let giftTarget = null;
+function openGiftSheet(o) {
+  giftTarget = o;
+  document.getElementById('gsFor').textContent = o.name;
+  document.getElementById('gsIn').value = o.gift || '';
+  const list = giftCatalog.length ? giftCatalog : Object.entries(GIFTS).map(([name, diamonds]) => ({ name, diamonds, icon: '' }));
+  document.getElementById('gsHint').textContent = giftCatalog.length
+    ? 'Gambar gift dari TikTok LIVE anda. Undi dikira bila penonton hantar gift ni.'
+    : 'Tekan "Sambung Live" dulu untuk dapat senarai gift TikTok dengan gambar sebenar.';
+  document.getElementById('gsGrid').innerHTML = list.map((g, i) => `<button data-i="${i}" class="${(o.gift || '').toLowerCase() === g.name.toLowerCase() ? 'on' : ''}">${g.icon ? `<img src="${esc(g.icon)}" referrerpolicy="no-referrer" loading="lazy">` : '<span class="ph">🎁</span>'}<span>${esc(g.name)}</span><small>💎 ${g.diamonds}</small></button>`).join('');
+  document.getElementById('gsGrid').onclick = (e) => { const b = e.target.closest('button'); if (b) setGift(list[+b.dataset.i].name); };
+  gSheet.classList.add('show');
+}
+function setGift(name) { if (!giftTarget) return; giftTarget.gift = name.trim(); gSheet.classList.remove('show'); barSig = ''; sync(); renderAll(); }
+document.getElementById('gsOk').onclick = () => setGift(document.getElementById('gsIn').value);
+document.getElementById('gsClose').onclick = () => gSheet.classList.remove('show');
+gSheet.onclick = (e) => { if (e.target === gSheet) gSheet.classList.remove('show'); };
+
+/* ===================== Mod Live ===================== */
+function setLiveMode(on) {
+  document.body.classList.toggle('livemode', on);
+  try { AND?.setImmersive(on); } catch (e) {}
+  setTimeout(layout, 300);
+  if (on) toast('Mod Live — ketik 2 kali untuk keluar', 1800);
+}
+document.getElementById('btnLiveMode').onclick = () => setLiveMode(true);
+document.getElementById('stage').addEventListener('dblclick', () => { if (document.body.classList.contains('livemode')) setLiveMode(false); });
+let lastTap = 0;
+document.getElementById('stage').addEventListener('touchend', (e) => {
+  if (!document.body.classList.contains('livemode')) return;
+  const now = Date.now(); if (now - lastTap < 350) { e.preventDefault(); setLiveMode(false); lastTap = 0; } else lastTap = now;
+});
 
 /* ===================== Icon sheet & tabs ===================== */
 const sheet = document.getElementById('iconSheet');

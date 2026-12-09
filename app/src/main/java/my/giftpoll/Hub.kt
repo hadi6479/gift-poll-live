@@ -10,6 +10,7 @@ import java.lang.ref.WeakReference
 object Hub {
     val main = Handler(Looper.getMainLooper())
     var mainWeb: WeakReference<WebView>? = null
+    var activity: WeakReference<MainActivity>? = null
     var overlayWeb: WeakReference<WebView>? = null
     @Volatile var lastState: String? = null
     @Volatile var liveStatus: String = "Belum sambung"
